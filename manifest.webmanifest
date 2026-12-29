@@ -1,0 +1,10 @@
+{
+  "name": "agent-mail",
+  "short_name": "agent-mail",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#111418",
+  "theme_color": "#111418",
+  "lang": "fr"
+}
