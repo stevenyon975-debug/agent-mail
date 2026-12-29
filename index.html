@@ -28,7 +28,7 @@ button:disabled{opacity:.4}
 <main>
 <h1>agent-mail</h1>
 <div id="login"></div>
-<div class="row" id="tabs" hidden><button id="t1">A traiter</button><button id="t2">Publicité</button><button id="reload">Actualiser</button></div>
+<div class="row" id="tabs" hidden><button id="t1">A traiter</button><button id="t2">Publicité</button><button id="reload">Actualiser</button><button id="notif" hidden>Activer les notifications</button></div>
 <p id="msg"></p>
 <div id="list"></div>
 </main>
@@ -109,6 +109,7 @@ async function load() {
     $("login").hidden = true;
     $("tabs").hidden = false;
     render();
+    setupPush().catch((e) => { $("msg").textContent = e.message; });
   } catch (e) {
     $("msg").textContent = e.message;
   }
@@ -123,6 +124,42 @@ function showLogin() {
   google.accounts.id.renderButton($("login"), { theme: "filled_black", size: "large" });
   google.accounts.id.prompt();
 }
+
+// Notifications (sur iPhone : seulement depuis l'icone de l'ecran d'accueil).
+let pushKey = null;
+const b64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+
+async function setupPush() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  const reg = await navigator.serviceWorker.register("sw.js");
+  await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription();
+  if (sub && Notification.permission === "granted") {
+    await call({ action: "subscribe", sub: sub.toJSON() });
+    $("notif").textContent = "Notifications activées";
+    $("notif").disabled = true;
+  } else {
+    pushKey = (await call({ action: "push_key" })).key;
+  }
+  $("notif").hidden = false;
+}
+
+$("notif").onclick = async () => {
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(pushKey) });
+    await call({ action: "subscribe", sub: sub.toJSON() });
+    $("notif").textContent = "Notifications activées";
+    $("notif").disabled = true;
+  } catch (e) {
+    alert("Notifications impossibles : " + e.message);
+  }
+};
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", () => {
+  // Ne pas recharger si une reponse est en cours de modification.
+  if (token && !document.querySelector("textarea:not([readonly])")) load();
+});
 
 $("t1").onclick = () => { ads = false; render(); };
 $("t2").onclick = () => { ads = true; render(); };
