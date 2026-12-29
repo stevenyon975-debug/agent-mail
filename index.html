@@ -15,7 +15,6 @@ h1{font-size:20px}
 .meta{color:#9aa3ad;font-size:13px;overflow-wrap:anywhere}
 .subject{font-weight:600;overflow-wrap:anywhere}
 textarea{box-sizing:border-box;width:100%;min-height:140px;margin-top:8px;background:#111418;color:inherit;border:1px solid #353c46;border-radius:8px;padding:8px;font:inherit}
-textarea[readonly]{opacity:.8}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 button{border:0;border-radius:8px;padding:10px 12px;font:inherit;background:#2b323c;color:inherit}
 button.primary{background:#2f6fed}
@@ -60,13 +59,12 @@ function card(m) {
   if (m.resume) c.append(el("p", m.resume));
   const box = el("textarea");
   box.value = m.proposition_reponse || "";
-  box.readOnly = true;
   box.hidden = !box.value;
   const row = el("div", "", "row");
   const send = el("button", "Envoyer", "primary"), edit = el("button", "Modifier"), arch = el("button", "Archiver"), del = el("button", "Supprimer", "danger");
   send.disabled = !box.value;
-  edit.onclick = () => { box.hidden = false; box.readOnly = false; box.focus(); send.disabled = !box.value.trim(); };
-  box.oninput = () => { send.disabled = !box.value.trim(); };
+  edit.onclick = () => { box.hidden = false; box.blur(); box.focus(); box.setSelectionRange(box.value.length, box.value.length); send.disabled = !box.value.trim(); };
+  box.oninput = () => { box.dataset.dirty = "1"; send.disabled = !box.value.trim(); };
   async function run(action) {
     $("msg").textContent = "";
     const buttons = [...row.children];
@@ -158,7 +156,7 @@ $("notif").onclick = async () => {
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", () => {
   // Ne pas recharger si une reponse est en cours de modification.
-  if (token && !document.querySelector("textarea:not([readonly])")) load();
+  if (token && !document.querySelector("textarea[data-dirty]")) load();
 });
 
 $("t1").onclick = () => { ads = false; render(); };
