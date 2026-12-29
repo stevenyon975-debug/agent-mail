@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#111418">
+<link rel="manifest" href="manifest.webmanifest">
+<title>agent-mail</title>
+<style>
+body{margin:0;background:#111418;color:#e8eaed;font:16px/1.45 -apple-system,system-ui,sans-serif;padding:16px;padding-top:calc(16px + env(safe-area-inset-top))}
+main{max-width:640px;margin:auto}
+h1{font-size:20px}
+.card{background:#1b2027;border-radius:12px;padding:14px;margin:12px 0}
+.meta{color:#9aa3ad;font-size:13px;overflow-wrap:anywhere}
+.subject{font-weight:600;overflow-wrap:anywhere}
+textarea{box-sizing:border-box;width:100%;min-height:140px;margin-top:8px;background:#111418;color:inherit;border:1px solid #353c46;border-radius:8px;padding:8px;font:inherit}
+textarea[readonly]{opacity:.8}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+button{border:0;border-radius:8px;padding:10px 12px;font:inherit;background:#2b323c;color:inherit}
+button.primary{background:#2f6fed}
+button.danger{background:#7a2e2e}
+button:disabled{opacity:.4}
+#msg{color:#ffb4a9}
+</style>
+</head>
+<body>
+<main>
+<h1>agent-mail</h1>
+<div id="login"></div>
+<div class="row" id="tabs" hidden><button id="t1">A traiter</button><button id="t2">Publicité</button><button id="reload">Actualiser</button></div>
+<p id="msg"></p>
+<div id="list"></div>
+</main>
+<script>
+const CLIENT_ID = "401528864073-p6dp8agqc1st04fqjmuli1lt8b4mu1k3.apps.googleusercontent.com";
+const API = "https://kawzvhehstqjkhfwurge.supabase.co/functions/v1/actions";
+const $ = (id) => document.getElementById(id);
+let token = sessionStorage.getItem("idt"), mails = [], ads = false;
+
+async function call(body) {
+  const res = await fetch(API, { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json();
+  if (res.status === 403) { sessionStorage.removeItem("idt"); token = null; showLogin(); throw new Error("Connecte-toi avec le bon compte Google."); }
+  if (!res.ok) throw new Error(data.error || "Erreur " + res.status);
+  return data;
+}
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+// Le contenu des mails n'est jamais interprete comme du HTML (textContent uniquement).
+function card(m) {
+  const c = el("div", "", "card");
+  c.append(el("div", m.de, "meta"), el("div", m.objet, "subject"), el("div", [m.categorie, m.recu_le && new Date(m.recu_le).toLocaleString("fr-CA")].filter(Boolean).join(" · "), "meta"));
+  if (m.resume) c.append(el("p", m.resume));
+  const box = el("textarea");
+  box.value = m.proposition_reponse || "";
+  box.readOnly = true;
+  box.hidden = !box.value;
+  const row = el("div", "", "row");
+  const send = el("button", "Envoyer", "primary"), edit = el("button", "Modifier"), arch = el("button", "Archiver"), del = el("button", "Supprimer", "danger");
+  send.disabled = !box.value;
+  edit.onclick = () => { box.hidden = false; box.readOnly = false; box.focus(); send.disabled = !box.value.trim(); };
+  box.oninput = () => { send.disabled = !box.value.trim(); };
+  async function run(action) {
+    $("msg").textContent = "";
+    const buttons = [...row.children];
+    const before = buttons.map((b) => b.disabled);
+    buttons.forEach((b) => (b.disabled = true));
+    try {
+      if (action === "send") {
+        const info = await call({ action, id: m.gmail_id, text: box.value });
+        if (!confirm("Envoyer cette réponse à " + info.to + " ?\nObjet : " + info.subject)) { buttons.forEach((b, i) => (b.disabled = before[i])); return; }
+        await call({ action, id: m.gmail_id, text: box.value, confirm: true });
+      } else {
+        if (action === "trash" && !confirm("Mettre ce mail à la corbeille ?")) { buttons.forEach((b, i) => (b.disabled = before[i])); return; }
+        await call({ action, id: m.gmail_id });
+      }
+      mails = mails.filter((x) => x !== m);
+      c.remove();
+    } catch (e) {
+      $("msg").textContent = e.message;
+      alert(e.message);
+      buttons.forEach((b, i) => (b.disabled = before[i]));
+    }
+  }
+  send.onclick = () => run("send");
+  arch.onclick = () => run("archive");
+  del.onclick = () => run("trash");
+  row.append(send, edit, arch, del);
+  c.append(box, row);
+  return c;
+}
+
+function render() {
+  const shown = mails.filter((m) => /publicit|promo|social/i.test(m.categorie || "") === ads).sort((a, b) => b.reponse_necessaire - a.reponse_necessaire);
+  $("list").replaceChildren(...(shown.length ? shown.map(card) : [el("p", "Rien à traiter.")]));
+}
+
+async function load() {
+  $("msg").textContent = "";
+  try {
+    mails = (await call({ action: "list" })).mails;
+    $("login").hidden = true;
+    $("tabs").hidden = false;
+    render();
+  } catch (e) {
+    $("msg").textContent = e.message;
+  }
+}
+
+function showLogin() {
+  $("tabs").hidden = true;
+  $("list").replaceChildren();
+  $("login").hidden = false;
+  if (!window.google) return;
+  google.accounts.id.initialize({ client_id: CLIENT_ID, auto_select: true, callback: (r) => { token = r.credential; sessionStorage.setItem("idt", token); load(); } });
+  google.accounts.id.renderButton($("login"), { theme: "filled_black", size: "large" });
+  google.accounts.id.prompt();
+}
+
+$("t1").onclick = () => { ads = false; render(); };
+$("t2").onclick = () => { ads = true; render(); };
+$("reload").onclick = load;
+window.onGoogleLibraryLoad = () => { if (!token) showLogin(); };
+if (token) load();
+</script>
+<script src="https://accounts.google.com/gsi/client" async></script>
+</body>
+</html>
